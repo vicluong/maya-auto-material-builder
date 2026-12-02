@@ -184,6 +184,9 @@ def make_file_node(name_base, path, is_udim, color_data, log):
     ]:
         cmds.connectAttr(p2d + "." + src, file_node + "." + dst, force=True)
 
+    # Stop Maya's Input Color Space Rules from overriding (and warning about)
+    # the color space we set explicitly below.
+    cmds.setAttr(file_node + ".ignoreColorSpaceFileRules", 1)
     cmds.setAttr(file_node + ".fileTextureName", path, type="string")
     if is_udim:
         cmds.setAttr(file_node + ".uvTilingMode", 3)
@@ -200,6 +203,15 @@ def make_file_node(name_base, path, is_udim, color_data, log):
 
 
 def build_material(folder, mat_name, assign_to_selection, log):
+    # Capture the user's selection up front: cmds.shadingNode selects every
+    # node it creates, so by the end the selection is our own utility nodes.
+    original_sel = cmds.ls(selection=True, long=True) or []
+    # Geometry shapes under any selected transforms, plus any selected
+    # components (e.g. faces) so per-face assignment still works.
+    assign_targets = cmds.ls(original_sel, dag=True, shapes=True,
+                             noIntermediate=True, long=True) or []
+    assign_targets += [s for s in original_sel if "." in s]
+
     textures = scan_folder(folder)
     if not textures:
         raise RuntimeError("No texture files found in: %s" % folder)
@@ -310,12 +322,17 @@ def build_material(folder, mat_name, assign_to_selection, log):
                         "left AO file node unconnected (%s)" % ao_file)
 
     if assign_to_selection:
-        sel = cmds.ls(selection=True, long=True)
-        if sel:
-            cmds.sets(sel, edit=True, forceElement=sg)
-            log.append("Assigned %s to: %s" % (sg, ", ".join(sel)))
+        if assign_targets:
+            cmds.sets(assign_targets, edit=True, forceElement=sg)
+            log.append("Assigned %s to: %s" % (sg, ", ".join(original_sel)))
         else:
-            log.append("Assign-to-selection was checked but nothing is selected.")
+            log.append("Assign-to-selection was checked but no geometry was selected.")
+
+    # Put the user's selection back the way it was.
+    if original_sel:
+        cmds.select(original_sel, replace=True)
+    else:
+        cmds.select(clear=True)
 
     return shader, sg
 
