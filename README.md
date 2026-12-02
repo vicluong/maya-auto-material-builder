@@ -1,0 +1,1 @@
+# maya-auto-material-builder
